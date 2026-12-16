@@ -50,9 +50,23 @@ On `Hi3751V350` firmware, `/system/app/VsFallbackHome` (`com.vstv.fallbackhome`)
 ### 1. Prerequisites
 - PC with **Android Platform Tools (`adb`)** on `PATH`
 - **ADB over Wi-Fi** (or USB) enabled on the TV (`userdebug` build required for `adb root`)
-- Back up your own TV's `/vendor/build.prop`, `/vendor/usr/keylayout/Vendor_0001_Product_0001.kl`, and `/atv/bootvideo/bootanimation.zip` first (the setup scripts also create `.bak` files on the TV).
 
-### 2. Run Debloat, Launcher & Aerial Theme Setup
+### 2. One-Command Automatic Setup *(Recommended)*
+Connect to your TV (`adb connect <TV_IP>:5555`) and run **`install-all.ps1`** — it automatically backs up your stock TV files locally, debloats bloatware, installs `CleanTvHome` as a Direct-Boot system app, pushes the Aerial wallpapers & custom boot animation, downloads & installs all 5 open-source TV apps, remaps the 4 unused remote buttons, reboots once, and compiles everything:
+
+```powershell
+git clone https://github.com/TANUJDHAMA/hisilicon-appletv-tv.git
+cd hisilicon-appletv-tv
+powershell -ExecutionPolicy Bypass -File .\install-all.ps1
+```
+
+*(You can also pass `-TvHost <TV_IP>`, or flags like `-SkipBootAnim`, `-SkipApps`, `-SkipRemap`, `-SkipDebloat`.)*
+
+---
+
+### Manual Step-by-Step Alternative (If You Prefer Step-by-Step)
+
+#### A. Debloat, Launcher & Aerial Theme Setup
 ```powershell
 .\scripts\setup-tv.ps1 -TvHost <TV_IP>
 ```
@@ -64,7 +78,7 @@ This will:
 5. Replace `/atv/bootvideo/bootanimation.zip` with the `1.45 MB` Apple TV-style animation (after creating `bootanimation.zip.bak`).
 6. Reboot, set `CleanTvHome` as default Home, grant permissions, AOT-compile (`speed`), and set `ClockDream` screensaver.
 
-### 3. Download & Install Lightweight Open-Source TV Apps
+#### B. Download & Install Lightweight Open-Source TV Apps
 ```powershell
 .\scripts\download-apps.ps1 -TvHost <TV_IP> -Install
 ```
@@ -75,7 +89,7 @@ Installs pinned `armeabi-v7a` builds:
 - **[LocalSend](https://github.com/localsend/localsend)** (`v1.19.1`, `arm32v7`) — Local Wi-Fi file/APK transfer
 - **[Fluffy](https://github.com/mlm-games/Fluffy)** (`v4.7.3`, `armeabi-v7a`) — Open-source D-pad file & archive manager
 
-### 4. Remap Unused Remote Shortcut Buttons (Zero Extra RAM)
+#### C. Remap Unused Remote Shortcut Buttons (Zero Extra RAM)
 `HiTvService` resolves `VS_APP1..20` keycodes via `vs.cus.app1..20` in `/vendor/build.prop` and `/vendor/usr/keylayout/Vendor_0001_Product_0001.kl`:
 ```powershell
 .\scripts\remap-remote.ps1 -TvHost <TV_IP>

@@ -2,5 +2,6 @@
 *.orig
 *.bak
 WifiConfigStore*
+tv-backup-*
 tv_apps/
 *.log
