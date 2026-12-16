@@ -10,6 +10,18 @@ Complete, reproducible setup that transforms a low-RAM Hisilicon `Hi3751V350` (`
 
 ---
 
+## Preview
+
+### Home Screen (74sp Clock, Live Weather, Stats, Aerial ISS Wallpaper & 5-App Frosted Dock)
+![Home Screen Preview](assets/home.png)
+
+### Ambient Clock Screensaver & Custom Boot Screen
+| Clock Screensaver (`ClockActivity` / `ClockDream`) | Custom Boot Animation (`/atv/bootvideo/bootanimation.zip`) |
+| :---: | :---: |
+| ![Clock Screensaver](assets/screensaver.png) | ![Boot Animation Preview](assets/bootanimation.png) |
+
+---
+
 ## Hardware & Firmware Baseline Tested
 
 | Spec | Value |
