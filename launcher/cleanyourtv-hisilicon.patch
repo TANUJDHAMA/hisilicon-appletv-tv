@@ -1,0 +1,486 @@
+diff --git a/launcher/app/src/main/AndroidManifest.xml b/launcher/app/src/main/AndroidManifest.xml
+index 999aebd..066fb89 100644
+--- a/launcher/app/src/main/AndroidManifest.xml
++++ b/launcher/app/src/main/AndroidManifest.xml
+@@ -9,6 +9,7 @@
+ 
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
++    <uses-permission android:name="android.permission.INTERNET" />
+     <!-- Needed since Android 10 to read the Wi-Fi network name for the network pill. Never requested at
+          runtime: build-and-install grants it with pm grant, so lint's Android 12 "ask for COARSE with
+          FINE" rule does not apply here. -->
+@@ -85,6 +86,7 @@
+         <activity
+             android:name=".MainActivity"
+             android:exported="true"
++            android:directBootAware="true"
+             android:launchMode="singleTask"
+             android:stateNotNeeded="true"
+             android:excludeFromRecents="true"
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
+index 8c17657..a2a2e4b 100644
+--- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
++++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
+@@ -46,6 +46,7 @@ import android.os.Handler;
+ import android.os.HandlerThread;
+ import android.os.Looper;
+ import android.os.SystemClock;
++import android.os.UserManager;
+ import android.provider.Settings;
+ import android.text.SpannableString;
+ import android.text.Spanned;
+@@ -97,7 +98,8 @@ import java.util.Set;
+ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void attachBaseContext(android.content.Context base) {
+-        super.attachBaseContext(LauncherLocale.wrap(base));   // locale
++        UserManager um = base.getSystemService(UserManager.class);
++        super.attachBaseContext(um != null && !um.isUserUnlocked() ? base : LauncherLocale.wrap(base));
+     }
+ 
+ 
+@@ -202,6 +204,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private TextView raceKicker, raceHeadline, raceSessions, raceWhen;
+     /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
+     private GameDay gameDay;
++    private HomeWeather homeWeather;
+     private View raceBar;
+     private LinearLayout racePager;
+     private long rotationStart;
+@@ -465,10 +468,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     /** clock_format, for the race panel's session times (the TextClocks take it in onCreate). */
+     private String clockFormat = "system";
+     private java.util.Map<Integer, String> homeHoldAppKeys = java.util.Collections.emptyMap();
++    private boolean waitingForUnlock;
++    private final BroadcastReceiver unlockReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (!waitingForUnlock) return;
++            try { unregisterReceiver(this); } catch (IllegalArgumentException ignored) {}
++            recreate();
++        }
++    };
+ 
+     @Override
+     protected void onCreate(Bundle savedInstanceState) {
+         super.onCreate(savedInstanceState);
++        UserManager um = getSystemService(UserManager.class);
++        if (um != null && !um.isUserUnlocked()) {
++            waitingForUnlock = true;
++            View black = new View(this);
++            black.setBackgroundColor(Color.BLACK);
++            setContentView(black);
++            registerReceiver(unlockReceiver, new IntentFilter(Intent.ACTION_USER_UNLOCKED));
++            if (um.isUserUnlocked()) {
++                waitingForUnlock = false;
++                try { unregisterReceiver(unlockReceiver); } catch (IllegalArgumentException ignored) {}
++                recreate();
++            }
++            return;
++        }
+         setContentView(R.layout.activity_main);
+         density = getResources().getDisplayMetrics().density;
+         // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
+@@ -597,6 +623,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         raceBar = findViewById(R.id.raceBar);
+         racePager = findViewById(R.id.racePager);
+         gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
++        homeWeather = HomeWeather.create(this, handler, this::updatePanel);
+         // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
+         rotationStart = SystemClock.elapsedRealtime();
+         showStats = cfg.showStats;
+@@ -1090,6 +1117,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onNewIntent(Intent intent) {
+         super.onNewIntent(intent);
++        if (waitingForUnlock) return;
+         if (openLauncherSettingsIfAsked(intent)) return;
+         if (openLibraryIfAsked(intent)) return;
+         if (openInputsIfAsked(intent)) return;
+@@ -1110,6 +1138,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onStart() {
+         super.onStart();
++        if (waitingForUnlock) return;
+         stopped = false;
+         started = true;
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+@@ -1125,6 +1154,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onResume() {
+         super.onResume();
++        if (waitingForUnlock) return;
+         resumed = true;
+         inFront = true;
+         // A festival that started or ended while Home was in the background: rebuild with or without it.
+@@ -1174,6 +1204,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         }
+         if (showStats) startStats();
+         if (gameDay != null) gameDay.start();
++        if (homeWeather != null) homeWeather.start();
+         sky.update();
+         wallpaperPlayer.start();
+         handler.postDelayed(minuteTick, MINUTE_MS);
+@@ -1331,6 +1362,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     public void onUserInteraction() {
+         super.onUserInteraction();
++        if (waitingForUnlock) return;
+         restartIdleClock();
+     }
+ 
+@@ -1342,6 +1374,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onPause() {
+         super.onPause();
++        if (waitingForUnlock || root == null) return;
+         resumed = false;
+         inFront = false;
+         // No UP reaches a paused Home, so a vendor-key hold it saw go down would still open its app later.
+@@ -1360,6 +1393,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         startPending = null;   // leaving Home before the network came back: the boot's app stays closed
+         stopStats();
+         if (gameDay != null) gameDay.stop();
++        if (homeWeather != null) homeWeather.stop();
+         handler.removeCallbacks(turnTick);
+         if (lamp != null) lamp.stop();
+         cancelPendingFocusScroll();
+@@ -1372,6 +1406,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onStop() {
+         super.onStop();
++        if (waitingForUnlock) return;
+         started = false;
+         unregisterReceiver(timeReceiver);
+         clockRefresh.stop();
+@@ -1394,6 +1429,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     public void onTrimMemory(int level) {
+         super.onTrimMemory(level);
++        if (waitingForUnlock) return;
+         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
+         // process in the foreground; never blank the screen the owner is looking at.
+         if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
+@@ -1411,6 +1447,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     public void onWindowFocusChanged(boolean hasFocus) {
+         super.onWindowFocusChanged(hasFocus);
++        if (waitingForUnlock) return;
+         if (hasFocus) {
+             startPendingSettingsReorder();
+             if (libraryFocusPending && appLibrary == null) focusLibrary();
+@@ -1438,6 +1475,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     @Override
+     protected void onDestroy() {
+         super.onDestroy();
++        if (waitingForUnlock) {
++            waitingForUnlock = false;
++            try { unregisterReceiver(unlockReceiver); } catch (IllegalArgumentException ignored) {}
++            return;
++        }
+         ViewTreeObserver tree = getWindow().getDecorView().getViewTreeObserver();
+         if (tree.isAlive()) tree.removeOnGlobalFocusChangeListener(glassFocusListener);
+         RemoteKeys.release(this);
+@@ -1495,6 +1537,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+      */
+     @Override
+     public boolean dispatchKeyEvent(KeyEvent event) {
++        if (waitingForUnlock) return super.dispatchKeyEvent(event);
+         // A real key, not onUserInteraction: that also runs when the firmware starts Live TV over Home at power-on.
+         if (event.getAction() == KeyEvent.ACTION_DOWN) HomeKeyService.keyOnHome();
+         if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
+@@ -2890,7 +2933,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         RaceWeekend.State f1 = raceCalendar.isEmpty() ? null : RaceWeekend.at(raceCalendar, java.time.Instant.ofEpochMilli(now));
+         List<GameDay.Turn> turns = GameDay.merge(games, f1, now);
+         if (turns.isEmpty()) {
+-            racePanel.setVisibility(View.GONE);
++            showWeatherPanel();
+             return;
+         }
+         int seconds = gameDay.turnSeconds();
+@@ -2964,7 +3007,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+     private void updateRace() {        // an empty calendar (a theme without race_calendar, or a reset) hides a panel the last theme showed
+         RaceWeekend.State s = raceCalendar.isEmpty() ? null : RaceWeekend.at(raceCalendar, java.time.Instant.now());
+         if (s == null) {
+-            racePanel.setVisibility(View.GONE);
++            showWeatherPanel();
+             return;
+         }
+         RaceWeekend.Race race = s.race;
+@@ -3007,6 +3050,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         racePanel.setVisibility(View.VISIBLE);
+     }
+ 
++    private void showWeatherPanel() {
++        HomeWeather.Reading r = homeWeather == null ? null : homeWeather.current();
++        if (r == null) {
++            racePanel.setVisibility(View.GONE);
++            return;
++        }
++        GradientDrawable bar = new GradientDrawable();
++        bar.setCornerRadius(1.5f * density);
++        bar.setColor(0xFF4FC3F7);
++        raceBar.setBackground(bar);
++        setRaceBarHeight(Math.round(13 * density));
++        raceWhen.setVisibility(View.GONE);
++        racePager.setVisibility(View.GONE);
++        raceKicker.setText("LIVE WEATHER  \u00B7  " + r.city.toUpperCase(Locale.ROOT));
++        raceHeadline.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 24f);
++        raceHeadline.setText(String.format(Locale.ROOT, "%d\u00B0C \u00B7 %s", r.tempC, r.condition()));
++        String details = String.format(Locale.ROOT,
++                "FEELS %d\u00B0   \u00B7   HUMIDITY %d%%   \u00B7   WIND %d KM/H   \u00B7   H %d\u00B0  L %d\u00B0",
++                r.feelsC, r.humidity, r.windKmh, r.maxC, r.minC);
++        raceSessions.setText(details);
++        raceSessions.setVisibility(View.VISIBLE);
++        racePanel.setVisibility(View.VISIBLE);
++    }
++
+     private void refreshPillsAfterNextDraw() {
+         root.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+             @Override
+diff --git a/launcher/app/src/main/res/layout/activity_main.xml b/launcher/app/src/main/res/layout/activity_main.xml
+index e47bf4b..b74c1b2 100644
+--- a/launcher/app/src/main/res/layout/activity_main.xml
++++ b/launcher/app/src/main/res/layout/activity_main.xml
+@@ -39,7 +39,7 @@
+         android:layout_height="wrap_content"
+         android:layout_gravity="top|left"
+         android:layout_marginStart="60dp"
+-        android:layout_marginTop="158dp"
++        android:layout_marginTop="198dp"
+         android:orientation="vertical"
+         android:focusable="false"
+         android:importantForAccessibility="no"
+@@ -231,7 +231,7 @@
+                         android:format12Hour="h:mm"
+                         android:format24Hour="HH:mm"
+                         android:textColor="#FFFFFFFF"
+-                        android:textSize="52sp"
++                        android:textSize="74sp"
+                         android:fontFamily="@string/font_light"
+                         android:letterSpacing="-0.04"
+                         android:fontFeatureSettings="tnum"
+@@ -241,13 +241,13 @@
+                         android:id="@+id/ampm"
+                         android:layout_width="wrap_content"
+                         android:layout_height="wrap_content"
+-                        android:layout_marginStart="6dp"
++                        android:layout_marginStart="8dp"
+                         android:layout_gravity="bottom"
+-                        android:layout_marginBottom="8dp"
++                        android:layout_marginBottom="12dp"
+                         android:format12Hour="a"
+                         android:format24Hour=""
+                         android:textColor="#B3FFFFFF"
+-                        android:textSize="15sp"
++                        android:textSize="18sp"
+                         android:fontFamily="@string/font_medium"
+                         android:letterSpacing="0.08"
+                         android:textAllCaps="true" />
+@@ -255,11 +255,11 @@
+                     <View
+                         android:id="@+id/clockDivider"
+                         android:layout_width="1dp"
+-                        android:layout_height="26dp"
++                        android:layout_height="34dp"
+                         android:layout_gravity="bottom"
+                         android:layout_marginStart="16dp"
+                         android:layout_marginEnd="16dp"
+-                        android:layout_marginBottom="8dp"
++                        android:layout_marginBottom="12dp"
+                         android:background="#33FFFFFF" />
+ 
+                     <LinearLayout
+@@ -267,7 +267,7 @@
+                         android:layout_weight="1"
+                         android:layout_height="wrap_content"
+                         android:layout_gravity="bottom"
+-                        android:layout_marginBottom="9dp"
++                        android:layout_marginBottom="12dp"
+                         android:orientation="vertical">
+ 
+                         <!-- Shamsi date ("27 Mehr 1405"), shown when shamsi_date is on. -->
+diff --git a/launcher/app/src/main/res/values/config.xml b/launcher/app/src/main/res/values/config.xml
+index 8258956..ffd5302 100644
+--- a/launcher/app/src/main/res/values/config.xml
++++ b/launcher/app/src/main/res/values/config.xml
+@@ -18,10 +18,11 @@
+ 
+     <!-- Apps pinned to the dock row at the bottom, in this order. Missing apps are skipped. -->
+     <string-array name="dock_apps">
+-        <item>com.netflix.ninja</item>
+-        <item>com.amazon.amazonvideo.livingroom</item>
+-        <item>com.google.android.youtube.tv</item>
+-        <item>in.startv.hotstar</item>
++        <item>io.gh.reisxd.tizentube.cobalt</item>
++        <item>tv.cloudwalker.channels</item>
++        <item>com.phlox.tvwebbrowser</item>
++        <item>com.streamhub.streamhub_app</item>
++        <item>com.community.mbox.tv</item>
+     </string-array>
+     <!-- With fewer dock_apps than columns (or a dock app that is not installed), the free dock slots take
+          the first grid apps, so the dock never shows a gap. false leaves them empty (#162); a theme can
+@@ -30,12 +31,12 @@
+ 
+     <!-- Apps never shown as tiles (e.g. the Live TV app, which the Inputs menu already covers). -->
+     <string-array name="hidden_apps">
+-        <item>com.mediatek.wwtv.tvcenter</item>
+-        <item>com.mitv.gallery</item>
++        <item>com.vstv.pisces.wave.launcher</item>
++        <item>com.google.android.youtube.tv</item>
+     </string-array>
+ 
+     <!-- The TV's Live TV / tuner app, offered at the end of the Inputs menu. Leave empty to omit. -->
+-    <string name="live_tv_package" translatable="false">com.mediatek.wwtv.tvcenter</string>
++    <string name="live_tv_package" translatable="false"></string>
+ 
+     <!-- Open the Live TV app above the first time Home comes up after the TV is switched on, for sets that are
+          mostly used for broadcast TV. Once per boot: Home after that stays Home. Can also be set with
+@@ -100,7 +101,7 @@
+          offers one row that starts this service: component first, then action. The component can also be an
+          activity, for sets whose panel is a dialog (BYINTEK U4). With no Live TV app either, the Inputs pill
+          opens the panel directly instead of a menu. Leave empty to omit. -->
+-    <string name="source_panel_service" translatable="false"></string>
++    <string name="source_panel_service" translatable="false">com.vstv.input/.MainActivity</string>
+     <string name="source_panel_action" translatable="false"></string>
+     <!-- One int extra sent with the source panel intent, "name=value". Coocaa OS (Skyworth, China) needs
+          control_center_command=100 for its control center to open on the source row, as the remote's
+@@ -337,20 +338,20 @@
+     <!-- The dock band as light frosted glass, like the Inputs, Wi-Fi and Settings pills, so a sky or wallpaper shows
+          through it. false (the default) keeps the solid near-black band, or the cinematic shelf's dark glass. Can
+          also be set with "dock_glass": true in a theme's config.json. -->
+-    <bool name="dock_glass">false</bool>
++    <bool name="dock_glass">true</bool>
+     <!-- Draw the dock band and its edge. false leaves the tiles floating on the wallpaper (config.xml dock_band). -->
+     <bool name="dock_band">true</bool>
+     <!-- Every app in one row: the dock apps first, the rest after them, and the row scrolls sideways when focus
+          reaches its edge. No grid below; rows_below_dock is ignored. Needs dock_row. Can also be set with
+          "single_row" in a theme. -->
+-    <bool name="single_row">false</bool>
++    <bool name="single_row">true</bool>
+     <!-- With single_row, the band runs behind every app in the row, apps installed later included, instead of
+          the dock apps only. Can also be set with "dock_band_all" in a theme. -->
+-    <bool name="dock_band_all">false</bool>
++    <bool name="dock_band_all">true</bool>
+     <!-- The dock band's padding equals the gap between its tiles on all four sides (as far as the grid's edges leave room),
+          so its corners are concentric with the tiles' and the spacing reads even. false (the default) keeps the fixed
+          14dp above and below, up to 22dp at the sides and 26dp corners. Can also be set with "dock_even_padding": true in a theme's config.json. -->
+-    <bool name="dock_even_padding">false</bool>
++    <bool name="dock_even_padding">true</bool>
+     <!-- A reorder button (two arrows) in the top bar. Off by default: reordering is also in the Settings
+          button's long-press menu, so it needs no extra button on screen. -->
+     <bool name="reorder_button">false</bool>
+@@ -370,17 +371,17 @@
+     <!-- true colours the Wi-Fi pill's icon green while the TV is online and leaves it white while it is not (dark on
+          the focused pill either way), so the connection shows at a glance, also as an icon-only button. Can also be
+          set with "wifi_status_color": true in a theme's config.json. -->
+-    <bool name="wifi_status_color">false</bool>
++    <bool name="wifi_status_color">true</bool>
+     <!-- With wifi_status_color: the icon orange while the TV is connected but Android has not reached the internet
+          through it (a hotel or holiday-park Wi-Fi waiting for its login page) and red while it is offline, instead
+          of white for both. Can also be set with "wifi_status_warnings": true in a theme's config.json. -->
+     <bool name="wifi_status_warnings">false</bool>
+     <!-- The app library as a round button in the top bar, beside Settings (app_library must be on too). -->
+-    <bool name="library_button">false</bool>
++    <bool name="library_button">true</bool>
+     <!-- The App library pill after the last Home row. false hides it while library_button is on, so the top-bar
+          button stays the way in, and Down from the last row stays put as with app_library off. Can also be set
+          with "show_library_pill": false in a theme's config.json. -->
+-    <bool name="show_library_pill">true</bool>
++    <bool name="show_library_pill">false</bool>
+     <!-- With icon_only_buttons: keep the network name on the Wi-Fi pill up to this width in dp, cut with an ellipsis.
+          0 leaves the Wi-Fi pill as an icon. -->
+     <integer name="wifi_label_width">0</integer>
+@@ -438,7 +439,7 @@
+ 
+     <!-- Tiles per row in the grid; the dock always has this many slots. Tiles are 180dp wide at 4 columns and
+          shrink to fit from 5 up (about 144dp at 5, 117dp at 6 on a 1080p TV). -->
+-    <integer name="columns">4</integer>
++    <integer name="columns">5</integer>
+ 
+     <!-- Basic motion is on; advanced effects are opt-in in the launcher's own Settings screen. -->
+     <bool name="animations">true</bool>
+@@ -449,7 +450,7 @@
+     <bool name="show_home_settings_shortcut">false</bool>
+ 
+     <!-- Installed launchable apps, including ordinary Android apps. Also settable in config.json. -->
+-    <bool name="app_library">false</bool>
++    <bool name="app_library">true</bool>
+     <!-- Every app tile is its icon on a card tinted from that icon, name only under the focused tile,
+          instead of each app's own banner. Off by default; a theme can set "uniform_tiles": true. -->
+     <bool name="uniform_tiles">false</bool>
+@@ -467,6 +468,9 @@
+          (many China-market TVs, e.g. Coocaa 8R145), a fresh Home with app_library on would otherwise be
+          nearly empty. Empty (off) by default, so existing setups change nothing. -->
+     <string-array name="library_apps" translatable="false">
++        <item>org.localsend.localsend_app</item>
++        <item>com.vstv.mediacenterhis</item>
++        <item>com.android.tv.settings</item>
+     </string-array>
+ 
+     <!-- Packages the App library catalogue never offers, even with app_library on (config.xml
+@@ -476,6 +480,16 @@
+          hidden_apps and offers it as "Add to Home" anyway. Empty (off) by default, so existing setups
+          change nothing. -->
+     <string-array name="library_excluded_apps" translatable="false">
++        <item>com.vstv.pisces.wave.launcher</item>
++        <item>com.google.android.youtube.tv</item>
++        <item>com.vstv.factory</item>
++        <item>com.vstv.factorytest</item>
++        <item>com.hisilicon.tv.vsfactorytest</item>
++        <item>com.vstv.hotel</item>
++        <item>com.vstv.diagnosis</item>
++        <item>com.vstv.tvwizard</item>
++        <item>com.vstv.hi.ota</item>
++        <item>com.vstv.upgradecenter</item>
+     </string-array>
+ 
+     <!-- Module cards: an app that declares a card (docs/specs/card.md) can stand in for its tile with its own
+@@ -509,18 +523,19 @@
+          horizon glow around sunrise and sunset. 0 keeps the plain background (the default); 1 to 100
+          sets its opacity. Around 60 reads clearly without hiding a wallpaper. Can also be set with
+          "sky_intensity": 60 in a theme's config.json. -->
+-    <integer name="sky_intensity">0</integer>
++    <integer name="sky_intensity">45</integer>
+     <!-- Where the TV is, in decimal degrees, so the sky's sunrise and sunset glows follow the real sun
+          (computed on the TV, no network). Empty: a fixed temperate day, sunset glow around 19:00.
+          Vilnius: 54.69 and 25.28. -->
+-    <string name="latitude" translatable="false"></string>
+-    <string name="longitude" translatable="false"></string>
++    <string name="latitude" translatable="false">28.6139</string>
++    <string name="longitude" translatable="false">77.2090</string>
++    <string name="weather_city" translatable="false">New Delhi</string>
+ 
+     <!-- Cinematic top shelf: the focused dock app's artwork, softened, fills the top of the screen in its
+          colour; the shelf gets a larger name, a "Last opened" line (from the apps Home opened) and dock position
+          dots, the focus glow takes the app's colour and the dock band turns translucent. false keeps the plain
+          shelf. Can also be set with "cinematic_home": true in a theme's config.json. -->
+-    <bool name="cinematic_home">false</bool>
++    <bool name="cinematic_home">true</bool>
+     <!-- With cinematic_home, false leaves out the dock position dots under the app's name, for a quieter shelf. Can
+          also be set with "cinematic_dots": false in a theme's config.json. -->
+     <bool name="cinematic_dots">true</bool>
+@@ -543,7 +558,7 @@
+          instead of dimming and fading back in. Each frame of that fade repaints the whole screen, about 40 per key
+          press, which a slow GPU such as the Mali-G52 cannot keep up with. Can also be set with "glow_snap" in a
+          theme's config.json. -->
+-    <bool name="glow_snap">false</bool>
++    <bool name="glow_snap">true</bool>
+     <!-- The focus highlight glows in the focused app's colour on every tile, as the cinematic shelf does for the
+          dock, without cinematic_home. Can also be set with "app_glow": true in a theme's config.json. -->
+     <bool name="app_glow">false</bool>
+@@ -555,11 +570,11 @@
+          Unlike the system screensaver this never starts over live TV or an app, which matters on TVs whose
+          Live TV window does not keep the screen on (CVTE): there the system screensaver would start in the
+          middle of a programme. Can also be set with "home_idle_clock_minutes": 10 in a theme's config.json. -->
+-    <integer name="home_idle_clock_minutes">0</integer>
++    <integer name="home_idle_clock_minutes">5</integer>
+     <!-- Back on the Home screen opens the clock screensaver (ClockActivity, the same screen as
+          home_idle_clock_minutes). Back keeps working as usual inside apps and Settings; only Home's own Back
+          press changes. Off by default (Back does nothing on Home); a theme can set "back_opens_clock": true. -->
+-    <bool name="back_opens_clock">false</bool>
++    <bool name="back_opens_clock">true</bool>
+     <!-- The clock screensaver (Home idle clock and the system screensaver) over Home's wallpaper instead of black with
+          a coloured glow. The clock still moves every minute. Can also be set with "clock_wallpaper" in a theme. -->
+     <bool name="clock_wallpaper">false</bool>
