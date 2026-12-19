@@ -45,7 +45,7 @@ On `Hi3751V350` firmware, `/system/app/VsFallbackHome` (`com.vstv.fallbackhome`)
 
 ## Quick Start
 
-> **Prebuilt APK & Boot Animation:** Grab [`CleanTvHome-release.apk`](https://github.com/TANUJDHAMA/hisilicon-appletv-tv/releases/tag/v1.0.0) directly from **[GitHub Releases](https://github.com/TANUJDHAMA/hisilicon-appletv-tv/releases)** (also included in `prebuilt/CleanTvHome-release.apk`).
+> **Prebuilt APK & Boot Animation:** Grab [`CleanTvHome-release.apk`](https://github.com/TANUJDHAMA/hisilicon-appletv-tv/releases/latest) directly from **[GitHub Releases](https://github.com/TANUJDHAMA/hisilicon-appletv-tv/releases)** (also included in `prebuilt/CleanTvHome-release.apk`).
 
 ### 1. Prerequisites
 - PC with **Android Platform Tools (`adb`)** on `PATH`
