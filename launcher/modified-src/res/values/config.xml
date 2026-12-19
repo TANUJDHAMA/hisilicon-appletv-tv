@@ -306,7 +306,7 @@
          Xiaomi offers Chinese and English only). Empty, the default, follows the TV. A theme can set it ("locale"). -->
     <string name="locale" translatable="false"></string>
 
-    <!-- A name after the greeting: "Mr. Trá»‹nh" shows GOOD MORNING, MR. TRá»ŠNH. Empty: the greeting alone. -->
+    <!-- A name after the greeting: "Mr. Trịnh" shows GOOD MORNING, MR. TRỊNH. Empty: the greeting alone. -->
     <string name="greeting_name" translatable="false"></string>
     <!-- The greeting above the clock ("Good evening"). false hides it. Can also be set with "show_greeting" in a theme. -->
     <bool name="show_greeting">true</bool>
@@ -402,7 +402,7 @@
          whose state the TV cannot be trusted with stays. Off by default: every input is listed. Can also be set
          with "inputs_connected_only" in a theme. -->
     <bool name="inputs_connected_only">false</bool>
-    <!-- Only CEC device rows in the Inputs list show a connection state ("Steam Deck Â· HDMI 1  Connected"); bare HDMI
+    <!-- Only CEC device rows in the Inputs list show a connection state ("Steam Deck · HDMI 1  Connected"); bare HDMI
          ports show none. For TVs whose port states land on the wrong port: TCL UnionTV (Android 9) reports the empty
          HDMI 1 as connected and a device on HDMI 2 nowhere, while its CEC device list stays right. A device without
          CEC then shows no state at all. Off by default. Can also be set with "inputs_cec_state_only" in a theme. -->

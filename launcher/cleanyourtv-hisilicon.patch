@@ -18,8 +18,61 @@ index 999aebd..066fb89 100644
              android:launchMode="singleTask"
              android:stateNotNeeded="true"
              android:excludeFromRecents="true"
+diff --git a/launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java b/launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java
+index fe821b9..79dc10c 100644
+--- a/launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java
++++ b/launcher/app/src/main/java/com/gathin/tvhome/DockDecoration.java
+@@ -75,6 +75,36 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
+         return Math.max(0f, Math.min(gap, roomPx));
+     }
+ 
++    private float computeEvenPadding(RecyclerView parent, float top, float left, float right, int cardWidth) {
++        int inner = parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
++        float room = (singleRow ? top : Math.min(top, Math.min(left, parent.getWidth() - right))) - density;
++        return evenPaddingPx(inner, dockSize, cardWidth, room);
++    }
++
++    /** Top expansion (in px) drawn above a dock tile's card top, matching {@link #onDraw}. */
++    float topInsetPx(RecyclerView parent, View card, int scrollDy) {
++        if (!bandVisible || card == null) return 0f;
++        if (!evenPadding) return 14 * density;
++        View child = (View) card.getParent();
++        if (child == null) return 14 * density;
++        float t = child.getTop() + card.getTop() + child.getTranslationY() - scrollDy;
++        float left = child.getLeft() + card.getLeft();
++        float right = left + card.getWidth();
++        if (!singleRow) {
++            for (int i = 0; i < parent.getChildCount(); i++) {
++                View c = parent.getChildAt(i);
++                int pos = parent.getChildAdapterPosition(c);
++                if (pos < 0 || pos >= dockSize) continue;
++                View vc = c.findViewById(R.id.card);
++                if (vc == null) continue;
++                float cl = c.getLeft() + vc.getLeft();
++                left = Math.min(left, cl);
++                right = Math.max(right, cl + vc.getWidth());
++            }
++        }
++        return computeEvenPadding(parent, t, left, right, card.getWidth());
++    }
++
+     @Override
+     public void getItemOffsets(@NonNull Rect outRect, @NonNull View view, @NonNull RecyclerView parent,
+                                @NonNull RecyclerView.State state) {
+@@ -121,10 +151,7 @@ public class DockDecoration extends RecyclerView.ItemDecoration {
+         float radius = AppAdapter.cornerRadius(cardWidth, density);
+         if (evenPadding) {
+             // The same padding on all four sides, so the band's corners are concentric with the tiles' everywhere.
+-            int inner = parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight();
+-            // A single row's tiles can run off the screen, so only its top limits the padding; its ends are clamped below.
+-            float room = (singleRow ? rect.top : Math.min(rect.top, Math.min(rect.left, parent.getWidth() - rect.right))) - density;
+-            float even = evenPaddingPx(inner, dockSize, cardWidth, room);
++            float even = computeEvenPadding(parent, rect.top, rect.left, rect.right, cardWidth);
+             rect.inset(-even, -even);
+             radius = radiusPx(radius, even);
+         } else {
 diff --git a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
-index 8c17657..a2a2e4b 100644
+index 8c17657..8335cc5 100644
 --- a/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 +++ b/launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java
 @@ -46,6 +46,7 @@ import android.os.Handler;
@@ -40,7 +93,15 @@ index 8c17657..a2a2e4b 100644
      }
  
  
-@@ -202,6 +204,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -143,6 +145,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+ 
+     private AppAdapter adapter;
+     private RecyclerView grid;
++    private DockDecoration dockDecoration;
+     private FrameLayout root;
+     private WallpaperPlayer wallpaperPlayer;
+     private GlassView glass;
+@@ -202,6 +205,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private TextView raceKicker, raceHeadline, raceSessions, raceWhen;
      /** game_day: each team's next game from an add-on, rotating in the race panel; null when the key is off. */
      private GameDay gameDay;
@@ -48,7 +109,7 @@ index 8c17657..a2a2e4b 100644
      private View raceBar;
      private LinearLayout racePager;
      private long rotationStart;
-@@ -465,10 +468,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -465,10 +469,33 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      /** clock_format, for the race panel's session times (the TextClocks take it in onCreate). */
      private String clockFormat = "system";
      private java.util.Map<Integer, String> homeHoldAppKeys = java.util.Collections.emptyMap();
@@ -82,7 +143,7 @@ index 8c17657..a2a2e4b 100644
          setContentView(R.layout.activity_main);
          density = getResources().getDisplayMetrics().density;
          // config.xml, overlaid by config.json from a pushed theme (see Config and tools/theme.sh).
-@@ -597,6 +623,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -597,6 +624,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          raceBar = findViewById(R.id.raceBar);
          racePager = findViewById(R.id.racePager);
          gameDay = GameDay.create(this, cfg.gameDay, handler, this::updatePanel);
@@ -90,7 +151,21 @@ index 8c17657..a2a2e4b 100644
          // The rotation runs on the clock that never jumps: setting the TV's time must not stall or stretch a turn.
          rotationStart = SystemClock.elapsedRealtime();
          showStats = cfg.showStats;
-@@ -1090,6 +1117,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -700,8 +728,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             public void onChildViewDetachedFromWindow(@NonNull View v) {
+             }
+         });
+-        if (dockRow) grid.addItemDecoration(new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
+-                singleRow, cfg.dockBandAll));
++        if (dockRow) {
++            dockDecoration = new DockDecoration(COLUMNS, density, cinematic, cfg.alwaysShowNames, cfg.dockOpacity, cfg.dockGlass, cfg.dockEvenPadding, cfg.dockBand,
++                    singleRow, cfg.dockBandAll);
++            grid.addItemDecoration(dockDecoration);
++        }
+         if (cfg.fadeRows) TopFade.attach(grid, 48 * density);
+         // Reduced motion: the tiles are simply there, with no entrance (reloadApps skips it there too).
+         if (animations && !reducedMotion) {
+@@ -1090,6 +1121,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      protected void onNewIntent(Intent intent) {
          super.onNewIntent(intent);
@@ -98,7 +173,7 @@ index 8c17657..a2a2e4b 100644
          if (openLauncherSettingsIfAsked(intent)) return;
          if (openLibraryIfAsked(intent)) return;
          if (openInputsIfAsked(intent)) return;
-@@ -1110,6 +1138,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1110,6 +1142,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      protected void onStart() {
          super.onStart();
@@ -106,7 +181,7 @@ index 8c17657..a2a2e4b 100644
          stopped = false;
          started = true;
          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-@@ -1125,6 +1154,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1125,6 +1158,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      protected void onResume() {
          super.onResume();
@@ -114,7 +189,7 @@ index 8c17657..a2a2e4b 100644
          resumed = true;
          inFront = true;
          // A festival that started or ended while Home was in the background: rebuild with or without it.
-@@ -1174,6 +1204,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1174,6 +1208,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          }
          if (showStats) startStats();
          if (gameDay != null) gameDay.start();
@@ -122,7 +197,7 @@ index 8c17657..a2a2e4b 100644
          sky.update();
          wallpaperPlayer.start();
          handler.postDelayed(minuteTick, MINUTE_MS);
-@@ -1331,6 +1362,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1331,6 +1366,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      public void onUserInteraction() {
          super.onUserInteraction();
@@ -130,7 +205,7 @@ index 8c17657..a2a2e4b 100644
          restartIdleClock();
      }
  
-@@ -1342,6 +1374,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1342,6 +1378,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      protected void onPause() {
          super.onPause();
@@ -138,7 +213,7 @@ index 8c17657..a2a2e4b 100644
          resumed = false;
          inFront = false;
          // No UP reaches a paused Home, so a vendor-key hold it saw go down would still open its app later.
-@@ -1360,6 +1393,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1360,6 +1397,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          startPending = null;   // leaving Home before the network came back: the boot's app stays closed
          stopStats();
          if (gameDay != null) gameDay.stop();
@@ -146,7 +221,7 @@ index 8c17657..a2a2e4b 100644
          handler.removeCallbacks(turnTick);
          if (lamp != null) lamp.stop();
          cancelPendingFocusScroll();
-@@ -1372,6 +1406,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1372,6 +1410,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      protected void onStop() {
          super.onStop();
@@ -154,7 +229,7 @@ index 8c17657..a2a2e4b 100644
          started = false;
          unregisterReceiver(timeReceiver);
          clockRefresh.stop();
-@@ -1394,6 +1429,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1394,6 +1433,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      public void onTrimMemory(int level) {
          super.onTrimMemory(level);
@@ -162,7 +237,7 @@ index 8c17657..a2a2e4b 100644
          // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
          // process in the foreground; never blank the screen the owner is looking at.
          if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
-@@ -1411,6 +1447,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1411,6 +1451,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      public void onWindowFocusChanged(boolean hasFocus) {
          super.onWindowFocusChanged(hasFocus);
@@ -170,7 +245,7 @@ index 8c17657..a2a2e4b 100644
          if (hasFocus) {
              startPendingSettingsReorder();
              if (libraryFocusPending && appLibrary == null) focusLibrary();
-@@ -1438,6 +1475,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1438,6 +1479,11 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      @Override
      protected void onDestroy() {
          super.onDestroy();
@@ -182,7 +257,7 @@ index 8c17657..a2a2e4b 100644
          ViewTreeObserver tree = getWindow().getDecorView().getViewTreeObserver();
          if (tree.isAlive()) tree.removeOnGlobalFocusChangeListener(glassFocusListener);
          RemoteKeys.release(this);
-@@ -1495,6 +1537,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1495,6 +1541,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
       */
      @Override
      public boolean dispatchKeyEvent(KeyEvent event) {
@@ -190,7 +265,52 @@ index 8c17657..a2a2e4b 100644
          // A real key, not onUserInteraction: that also runs when the firmware starts Live TV over Home at power-on.
          if (event.getAction() == KeyEvent.ACTION_DOWN) HomeKeyService.keyOnHome();
          if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
-@@ -2890,7 +2933,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -1946,7 +1993,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+                 if (!animations || reducedMotion) grid.scrollBy(0, dy);
+                 else grid.smoothScrollBy(0, dy);
+             }
+-            showHero(position, scroll ? r.top - dy : r.top);
++            int scrollDy = scroll ? dy : 0;
++            float bandTopInset = dockDecoration != null ? dockDecoration.topInsetPx(grid, card, scrollDy) : 0f;
++            showHero(position, r.top - scrollDy, bandTopInset);
+         } else {
+             // Below the dock (or in a plain grid) the glow follows the tile without the big name; letting it
+             // fade out left the grid on plain black.
+@@ -1981,10 +2030,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+ 
+     // ---- top shelf -------------------------------------------------------------------------------
+ 
+-    private void showHero(int position, float dockTopInRoot) {
++    private void showHero(int position, float dockTopInRoot, float bandTopInset) {
+         String label = adapter.labelAt(position);
+         int color = adapter.ambientColorAt(position);
+-        float y = dockTopInRoot - 14 * density - 26 * density - hero.getHeight();
++        float y = dockTopInRoot - bandTopInset - 26 * density - hero.getHeight();
+         boolean changed = !label.contentEquals(heroName.getText());
+         if (cinematic && heroArtAlpha > 0f) showHeroArt(position);
+ 
+@@ -2040,6 +2089,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+             }
+         } else {
+             hero.setY(y);
++            if (cinematic) updateHeroDots(position);
+             // onPause cancels the fade-ins, and a second Home during one lands on the same tile, which starts none:
+             // finish them, or the shelf and the glow stay dim until focus moves to another app.
+             if (hero.getAlpha() < 1f) hero.animate().alpha(1f).setDuration(260).start();
+@@ -2150,10 +2200,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+         heroMeta.setVisibility(View.VISIBLE);
+     }
+ 
+-    /** One dot per dock app, the focused one drawn long and white. Hebrew docks start on the right, so do the dots. */
++    /** One dot per dock app (or per row app in single_row), the focused one drawn long and white. Hebrew docks start on the right, so do the dots. */
+     private void updateHeroDots(int position) {
+         if (!heroDotsShown) return;
+-        int count = Math.min(adapter.dockFilled(), COLUMNS);
++        int count = singleRow ? adapter.appCount() : Math.min(adapter.dockFilled(), COLUMNS);
+         heroDots.setVisibility(count > 1 ? View.VISIBLE : View.INVISIBLE);
+         if (heroDots.getChildCount() != count) {
+             heroDots.removeAllViews();
+@@ -2890,7 +2940,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          RaceWeekend.State f1 = raceCalendar.isEmpty() ? null : RaceWeekend.at(raceCalendar, java.time.Instant.ofEpochMilli(now));
          List<GameDay.Turn> turns = GameDay.merge(games, f1, now);
          if (turns.isEmpty()) {
@@ -199,7 +319,7 @@ index 8c17657..a2a2e4b 100644
              return;
          }
          int seconds = gameDay.turnSeconds();
-@@ -2964,7 +3007,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -2964,7 +3014,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
      private void updateRace() {        // an empty calendar (a theme without race_calendar, or a reset) hides a panel the last theme showed
          RaceWeekend.State s = raceCalendar.isEmpty() ? null : RaceWeekend.at(raceCalendar, java.time.Instant.now());
          if (s == null) {
@@ -208,7 +328,7 @@ index 8c17657..a2a2e4b 100644
              return;
          }
          RaceWeekend.Race race = s.race;
-@@ -3007,6 +3050,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
+@@ -3007,6 +3057,30 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
          racePanel.setVisibility(View.VISIBLE);
      }
  
@@ -302,7 +422,7 @@ index e47bf4b..b74c1b2 100644
  
                          <!-- Shamsi date ("27 Mehr 1405"), shown when shamsi_date is on. -->
 diff --git a/launcher/app/src/main/res/values/config.xml b/launcher/app/src/main/res/values/config.xml
-index 8258956..ffd5302 100644
+index 8258956..f2e0ad6 100644
 --- a/launcher/app/src/main/res/values/config.xml
 +++ b/launcher/app/src/main/res/values/config.xml
 @@ -18,10 +18,11 @@
