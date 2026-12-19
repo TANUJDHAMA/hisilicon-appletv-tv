@@ -4,4 +4,5 @@
 WifiConfigStore*
 tv-backup-*
 tv_apps/
+bootlogo/backup/
 *.log

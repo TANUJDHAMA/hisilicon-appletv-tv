@@ -102,6 +102,13 @@ Default remapping in `scripts\remap-remote.ps1`:
 - **Coolita** (`vs.cus.app11`) → **Live TV Channels** *(stock)*
 - **YouTube** (`vs.cus.app3`) → **TizenTube Cobalt** *(via TizenTube Bridge)*
 
+#### D. Replace Stock Brand Boot Splash Logo *(Optional)*
+On `Hi3751V350`/`Hi3751V553`, the pre-Android brand logo (`Foxsky`, etc.) lives in the `HI_DB` `LOGO_TABLE` inside `/dev/block/mmcblk0p9` (`logo`), followed by the stock Google bouncing-dots boot video (`/vendor/stream/bootvideo.mp4` when `prop.service.bootop.type=bootvideo`):
+```powershell
+.\bootlogo\patch-logo.ps1 -Device <TV_IP>:5555
+```
+This backs up your stock `512 KB` logo header locally (`bootlogo\backup\stock-logo-512k.bin`), packs `bootlogo\google-tv-splash.jpg` (`1920x1080` Baseline JPEG) with updated `LOGO_KEY_LEN` at offset `0x78`, flashes `/dev/block/by-name/logo`, and SHA256-verifies the write (use `-Restore` to revert anytime).
+
 ---
 
 ## Rebuilding `CleanTvHome` for Your Own City / Apps
