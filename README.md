@@ -109,6 +109,13 @@ On `Hi3751V350`/`Hi3751V553`, the pre-Android brand logo (`Foxsky`, etc.) lives 
 ```
 This backs up your stock `512 KB` logo header locally (`bootlogo\backup\stock-logo-512k.bin`), packs `bootlogo\google-tv-splash.jpg` (`1920x1080` Baseline JPEG) with updated `LOGO_KEY_LEN` at offset `0x78`, flashes `/dev/block/by-name/logo`, and SHA256-verifies the write (use `-Restore` to revert anytime).
 
+#### E. 512 MB RAM & TizenTube Performance Tuning
+On 512 MB `Hi3751` boards (`ro.lr.ram_level=critical`), stock `/init.bigfish.rc` caps the foreground `topapp` cgroup at `170 MB` RSS (`128 MB` soft), sets aggressive `lmk` kill thresholds (`120 MB`), and leaves `tv.cloudwalker.channels` (`~19 MB`) camping in memory:
+```powershell
+.\scripts\tune-ram.ps1 -Device <TV_IP>:5555
+```
+This raises `topapp` to `320 MB` (`240 MB` soft), increases `zram0` to `75%` (`lz4`), lowers `minfree` pressure, sets `swappiness=100` / `vfs_cache_pressure=150`, restricts idle background hoarders (`appops`), and maps `vs.cus.app3` directly to `io.gh.reisxd.tizentube.cobalt`. Meanwhile `CleanTvHome` (`v1.0.3+`) also trims its wallpaper and tile drawables immediately at `TRIM_MEMORY_UI_HIDDEN` on low-RAM devices.
+
 ---
 
 ## Rebuilding `CleanTvHome` for Your Own City / Apps

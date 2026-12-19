@@ -183,6 +183,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private boolean glowSnap;
     private boolean heroShown;
     private boolean animations;
+    private boolean lowRam;
     private boolean advancedEffects;
     private TextView greeting;
     private View clockBlock;
@@ -515,6 +516,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         settingsKeyPanel = cfg.settingsKeyPanel;
         settingsKeyClearTask = cfg.settingsKeyClearTask;
         COLUMNS = cfg.columns;
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        lowRam = am != null && am.isLowRamDevice();
         animations = cfg.animations;
         advancedEffects = cfg.animations && cfg.advancedEffects;
         reducedMotion = cfg.reducedMotion;
@@ -1422,13 +1425,14 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         // changes. Read the level now that Home is gone, so the tiles go even when the callback came too early.
         android.app.ActivityManager.RunningAppProcessInfo state = new android.app.ActivityManager.RunningAppProcessInfo();
         android.app.ActivityManager.getMyMemoryState(state);
-        if (MemoryTrimPolicy.shouldRelease(state.lastTrimLevel, started)) onTrimMemory(state.lastTrimLevel);
+        int level = lowRam ? Math.max(state.lastTrimLevel, android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+                : state.lastTrimLevel;
+        if (MemoryTrimPolicy.shouldRelease(level, started, lowRam)) onTrimMemory(level);
     }
 
     /**
      * Another app needs the memory while Home is in the background: let go of every tile's artwork, and
-     * rebuild it when Home comes back. Not at UI_HIDDEN, the ordinary trip to an app, where keeping the
-     * tiles is what makes the return instant.
+     * rebuild it when Home comes back. On low-RAM devices, also release at UI_HIDDEN so heavy apps get all RAM.
      */
     @Override
     public void onTrimMemory(int level) {
@@ -1436,7 +1440,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (waitingForUnlock) return;
         // RUNNING_LOW and CRITICAL also arrive while Home is visible when an accessibility service keeps the
         // process in the foreground; never blank the screen the owner is looking at.
-        if (!MemoryTrimPolicy.shouldRelease(level, started)) return;
+        if (!MemoryTrimPolicy.shouldRelease(level, started, lowRam)) return;
         adapter.clear();
         // Detach the adapter too: with Home stopped no layout pass runs, so the tile views (and the bitmaps
         // they hold) would stay attached until Home comes back. setAdapter(null) recycles them now.
